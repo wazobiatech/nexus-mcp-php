@@ -32,23 +32,32 @@ class McpRouter
     /**
      * Register health, manifest, and tool-call routes.
      *
-     * @param Manifest            $manifest  Service manifest
-     * @param McpToolDefinition[] $tools     Tool definitions with handlers
-     * @param string              $secret    HMAC secret (from MCP_HMAC_SECRET env var)
-     * @param string              $prefix    Optional route prefix (default: empty)
+     * @param Manifest|array<string, mixed> $manifest    Service manifest — either the
+     *                                                  typed Manifest DTO or a pre-built
+     *                                                  associative array. The array form
+     *                                                  lets callers include catalog fields
+     *                                                  (does_not_own, emits, ...) without
+     *                                                  constructing the typed DTO.
+     * @param McpToolDefinition[]           $tools       Tool definitions with handlers
+     * @param string                        $secret      HMAC secret (from MCP_HMAC_SECRET env var)
+     * @param string                        $prefix      Optional route prefix (default: empty)
+     * @param array                         $healthExtra Extra fields merged into the /health response.
+     *                                                  e.g. ['server' => 'muse-mcp', 'version' => '1.0.0',
+     *                                                         'timestamp' => now()->toISOString()]
      */
     public static function register(
-        Manifest $manifest,
+        Manifest|array $manifest,
         array $tools,
         string $secret,
         string $prefix = '',
+        array $healthExtra = [],
     ): void {
         $trimmedPrefix = trim($prefix, '/');
 
         // Health endpoint — OUTSIDE HMAC group (kubelet probes have no signature)
         $healthPath = $trimmedPrefix ? "/{$trimmedPrefix}/health" : '/health';
-        Route::get($healthPath, function (): JsonResponse {
-            return response()->json(['status' => 'ok']);
+        Route::get($healthPath, function () use ($healthExtra): JsonResponse {
+            return response()->json(array_merge(['status' => 'ok'], $healthExtra));
         });
 
         // Bind secret via container — avoids the middleware-param comma-truncation footgun
@@ -62,13 +71,17 @@ class McpRouter
             $toolMap[$tool->name] = $tool;
         }
 
+        // Normalise the manifest to an array once — the route handler can
+        // then return it as-is without re-serialising on every request.
+        $manifestArray = $manifest instanceof Manifest ? $manifest->toArray() : $manifest;
+
         Route::middleware(HmacMiddleware::class)
             ->prefix($trimmedPrefix)
-            ->group(function () use ($manifest, $toolMap): void {
+            ->group(function () use ($manifestArray, $toolMap): void {
 
                 // GET /mcp/manifest
-                Route::get('/mcp/manifest', function () use ($manifest): JsonResponse {
-                    return response()->json($manifest->toArray());
+                Route::get('/mcp/manifest', function () use ($manifestArray): JsonResponse {
+                    return response()->json($manifestArray);
                 });
 
                 // POST /mcp/call
