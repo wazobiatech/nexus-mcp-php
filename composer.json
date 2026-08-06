@@ -2,7 +2,7 @@
   "name": "wazobia/nexus-mcp-laravel",
   "description": "Laravel HMAC middleware and MCP server helpers for the Nexus MCP ecosystem",
   "type": "library",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "MIT",
   "keywords": ["laravel", "mcp", "hmac", "nexus", "wazobia"],
   "require": {
